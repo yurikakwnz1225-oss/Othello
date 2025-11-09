@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>オセロ / Reversi</title>
+  <style>
+    :root{
+      --green:#0a7f4e;/*盤面*/
+      --green-dark:#076d43;
+      --bg:#111;
+      --panel:#1a1a1a;
+      --text:#f3f3f3;
+      --muted:#cfcfcf;
+      --accent:#ffd54a;
+    }
+    html,body{height:100%;}
+    body{
+      margin:0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif;
+      background: radial-gradient(1200px 700px at 20% -10%, #1c1c1c, #0d0d0d);
+      color:var(--text); display:flex; align-items:center; justify-content:center; padding:20px;
+    }
+    .app{width:min(100%,1000px); display:grid; gap:16px; grid-template-columns: 1fr 320px;}
+    @media (max-width: 900px){ .app{grid-template-columns: 1fr;} }
+
+    .board-wrap{display:flex; justify-content:center;}
+    .board{
+      width:min(80vmin, 720px);
+      aspect-ratio:1/1; background:linear-gradient(145deg, var(--green), var(--green-dark));
+      border-radius:18px; box-shadow: 0 18px 50px rgba(0,0,0,.45), inset 0 6px 0 rgba(255,255,255,.05);
+      display:grid; grid-template-columns: repeat(8,1fr); grid-template-rows: repeat(8,1fr); overflow:hidden; position:relative;
+    }
+    .cell{ position:relative; border:1px solid rgba(0,0,0,.25); display:grid; place-items:center; cursor:pointer;}
+    .cell:hover{ background: rgba(255,255,255,.06); }
+    .cell.disabled{ pointer-events:none;}
+
+    .disc{ width:70%; aspect-ratio:1/1; border-radius:50%;
+      box-shadow: inset 0 8px 12px rgba(255,255,255,.15), inset 0 -8px 10px rgba(0,0,0,.35), 0 4px 6px rgba(0,0,0,.3);
+      transform: translateZ(0); transition: transform .2s ease;
+    }
+    .disc.black{ background: radial-gradient(circle at 30% 30%, #444, #000);}
+    .disc.white{ background: radial-gradient(circle at 30% 30%, #fff, #cfcfcf);}
+
+    .hint::after{ content:""; width:24%; aspect-ratio:1/1; border-radius:50%; background: rgba(255,255,255,.8);
+      mix-blend-mode:overlay; box-shadow:0 0 0 2px rgba(0,0,0,.15) inset;}
+    .hint.black::after{ background: rgba(255,255,255,.25);} /* 見やすさ調整 */
+
+    .coords{ position:absolute; inset:0; pointer-events:none;}
+    .coords .row, .coords .col{ position:absolute; font-size:12px; color:rgba(255,255,255,.7);} 
+    .coords .row{ left:6px;}
+    .coords .col{ top:6px;}
+
+    .panel{ background:var(--panel); border-radius:16px; padding:16px; box-shadow: 0 14px 35px rgba(0,0,0,.35);} 
+    .panel h1{ font-size:20px; margin:0 0 8px;}
+    .panel .sub{ color:var(--muted); font-size:13px; margin-bottom:12px;}
+
+    .score{ display:flex; gap:12px; align-items:center; margin:8px 0 6px;}
+    .badge{ display:inline-flex; align-items:center; gap:8px; padding:8px 10px; border-radius:999px; background:#222; }
+    .pip{ width:18px; height:18px; border-radius:50%; box-shadow: inset 0 2px 3px rgba(255,255,255,.2), inset 0 -2px 3px rgba(0,0,0,.4);} 
+    .pip.black{ background:#000;}
+    .pip.white{ background:#fff;}
+
+    .turn{ margin:10px 0; font-weight:600;}
+    .turn .who{ display:inline-flex; align-items:center; gap:8px;}
+
+    .buttons{ display:grid; grid-template-columns: 1fr 1fr; gap:10px; margin-top:10px;}
+    .buttons button{ padding:10px 12px; border-radius:10px; border:none; background:#2a2a2a; color:var(--text); cursor:pointer; font-weight:600;}
+    .buttons button:hover{ background:#323232;}
+    .buttons button.primary{ background: linear-gradient(180deg, #3a3a3a, #2a2a2a);}
+
+    .options{ display:flex; flex-wrap:wrap; gap:10px; margin-top:10px; align-items:center;}
+    .option{ display:flex; gap:8px; align-items:center; font-size:14px; color:var(--muted);} 
+
+    .log{ margin-top:14px; background:#121212; border-radius:12px; max-height:220px; overflow:auto; padding:10px; font-size:13px;}
+    .log b{ color:#fff;}
+
+    .footer{ font-size:12px; color:var(--muted); margin-top:10px;}
+    code.kbd{ background:#222; padding:2px 6px; border-radius:6px;}
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="board-wrap">
+      <div id="board" class="board" aria-label="Othello board" role="grid"></div>
+    </div>
+
+    <aside class="panel" aria-live="polite">
+      <h1>オセロ / Reversi</h1>
+      <div class="sub">黒が先手です。角を狙って賢く打とう！</div>
+
+      <div class="score" id="score">
+        <span class="badge"><span class="pip black"></span><b id="blackCount">2</b></span>
+        <span class="badge"><span class="pip white"></span><b id="whiteCount">2</b></span>
+      </div>
+
+      <div class="turn">手番：<span class="who" id="turnWho"><span class="pip black"></span>黒</span></div>
+
+      <div class="options">
+        <label class="option"><input type="checkbox" id="showHints" checked> ヒント表示</label>
+        <label class="option"><input type="checkbox" id="vsCpu"> CPUと対戦（白）</label>
+        <label class="option"><input type="checkbox" id="autoPass" checked> 打てない時は自動パス</label>
+      </div>
+
+      <div class="buttons">
+        <button class="primary" id="newGame">新しい対局</button>
+        <button id="undoBtn" title="一手戻す (U)">一手戻す</button>
+      </div>
+
+      <div class="log" id="log" aria-label="game log"></div>
+      <div class="footer">キーボード: <code class="kbd">U</code>で戻す / <code class="kbd">H</code>でヒント切替</div>
+    </aside>
+  </div>
+
+<script>
+(()=>{
+  const SIZE = 8;
+  const EMPTY = 0, BLACK = 1, WHITE = 2;
+  const DIRS = [[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]];
+
+  const boardEl = document.getElementById('board');
+  const blackCountEl = document.getElementById('blackCount');
+  const whiteCountEl = document.getElementById('whiteCount');
+  const turnWhoEl = document.getElementById('turnWho');
+  const logEl = document.getElementById('log');
+  const newGameBtn = document.getElementById('newGame');
+  const undoBtn = document.getElementById('undoBtn');
+  const showHintsChk = document.getElementById('showHints');
+  const vsCpuChk = document.getElementById('vsCpu');
+  const autoPassChk = document.getElementById('autoPass');
+
+  let board, turn, history, gameOver;
+
+  function makeBoard(){
+    board = Array.from({length:SIZE},()=>Array(SIZE).fill(EMPTY));
+    const mid = SIZE/2;
+    board[mid-1][mid-1] = WHITE;
+    board[mid][mid] = WHITE;
+    board[mid-1][mid] = BLACK;
+    board[mid][mid-1] = BLACK;
+    turn = BLACK; gameOver = false; history = [];
+    logEl.innerHTML = '';
+  }
+
+  function inBounds(r,c){ return r>=0 && r<SIZE && c>=0 && c<SIZE; }
+
+  function cloneBoard(b=board){ return b.map(row=>row.slice()); }
+
+  function countPieces(b=board){
+    let bcnt=0, wcnt=0; for(let r=0;r<SIZE;r++) for(let c=0;c<SIZE;c++){
+      if(b[r][c]==BLACK) bcnt++; else if(b[r][c]==WHITE) wcnt++;
+    } return {b:bcnt,w:wcnt};
+  }
+
+  function opponent(p){ return p===BLACK?WHITE:BLACK; }
+
+  function validMoves(b=board, p=turn){
+    const moves=[];
+    for(let r=0;r<SIZE;r++) for(let c=0;c<SIZE;c++) if(b[r][c]===EMPTY){
+      const flips = flipsForMove(b,p,r,c);
+      if(flips.length) moves.push({r,c,flips});
+    }
+    return moves;
+  }
+
+  function flipsForMove(b,p,r,c){
+    if(b[r][c]!==EMPTY) return [];
+    const opp = opponent(p); const flips=[];
+    for(const [dr,dc] of DIRS){
+      let rr=r+dr, cc=c+dc; const line=[];
+      while(inBounds(rr,cc) && b[rr][cc]===opp){ line.push([rr,cc]); rr+=dr; cc+=dc; }
+      if(line.length && inBounds(rr,cc) && b[rr][cc]===p){ flips.push(...line); }
+    }
+    return flips;
+  }
+
+  function applyMove(p,r,c,flips){
+    const prev = {board:cloneBoard(), turn, gameOver};
+    history.push(prev);
+    board[r][c]=p; for(const [fr,fc] of flips){ board[fr][fc]=p; }
+    turn = opponent(p);
+  }
+
+  function undo(){
+    if(!history.length) return;
+    const prev = history.pop();
+    board = prev.board.map(row=>row.slice());
+    turn = prev.turn; gameOver = prev.gameOver; render();
+    addLog('一手戻しました。');
+  }
+
+  function addLog(msg){
+    const time = new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
+    const div = document.createElement('div');
+    div.innerHTML = `<span style="color:#888">[${time}]</span> ${msg}`;
+    logEl.prepend(div);
+  }
+
+  function coordLabel(r,c){ return String.fromCharCode(65+c)+(r+1); }
+
+  function render(){
+    boardEl.innerHTML='';
+    boardEl.style.setProperty('--size', SIZE);
+    for(let r=0;r<SIZE;r++){
+      for(let c=0;c<SIZE;c++){
+        const cell = document.createElement('button');
+        cell.className = 'cell';
+        cell.setAttribute('role','gridcell');
+        cell.setAttribute('aria-label',`マス ${coordLabel(r,c)}`);
+        cell.dataset.r=r; cell.dataset.c=c;
+        const v = board[r][c];
+        if(v!==EMPTY){
+          const d=document.createElement('div');
+          d.className = 'disc ' + (v===BLACK?'black':'white');
+          cell.appendChild(d);
+        }
+        boardEl.appendChild(cell);
+      }
+    }
+
+    // ヒント
+    if(showHintsChk.checked && !gameOver){
+      const moves = validMoves(board, turn);
+      for(const m of moves){
+        const idx = m.r*SIZE + m.c; const cell = boardEl.children[idx];
+        cell.classList.add('hint');
+        cell.classList.add(turn===BLACK?'black':'white');
+      }
+    }
+
+    // スコア & 手番
+    const {b,w} = countPieces();
+    blackCountEl.textContent = b; whiteCountEl.textContent = w;
+    turnWhoEl.innerHTML = (turn===BLACK?'<span class="pip black"></span>黒':'<span class="pip white"></span>白');
+
+    // クリック有効化
+    const movesByKey = new Map(validMoves(board, turn).map(m=>[m.r+','+m.c, m]));
+    [...boardEl.children].forEach(cell=>{
+      const key = cell.dataset.r+','+cell.dataset.c;
+      if(movesByKey.has(key) && !gameOver){
+        cell.onclick = ()=>{
+          const m = movesByKey.get(key);
+          playMove(turn, m.r, m.c, m.flips);
+        };
+      } else {
+        cell.classList.add('disabled');
+      }
+    });
+  }
+
+  function playMove(p,r,c,flips){
+    applyMove(p,r,c,flips);
+    addLog(`${p===BLACK?'黒':'白'}: ${coordLabel(r,c)} に着手。${flips.length}枚返し。`);
+
+    // 相手の手があるか確認
+    let moves = validMoves(board, turn);
+    if(!moves.length){
+      if(autoPassChk.checked){
+        addLog(`${turn===BLACK?'黒':'白'} は打てる手がないためパス。`);
+        turn = opponent(turn);
+        moves = validMoves(board, turn);
+        if(!moves.length){ endGame(); return; }
+        render();
+        // CPUの番に切り替わったら即思考
+        maybeCpuMove();
+      } else {
+        addLog(`${turn===BLACK?'黒':'白'} は打てる手がありません。手動でパスしてください。`);
+      }
+    } else {
+      render();
+      maybeCpuMove();
+    }
+  }
+
+  function endGame(){
+    gameOver = true; const {b,w} = countPieces();
+    const msg = (b>w? '黒の勝ち！' : w>b ? '白の勝ち！' : '引き分け！') + `（黒 ${b} - 白 ${w}）`;
+    addLog(`<b>対局終了：</b> ${msg}`);
+    render();
+  }
+
+  // --- CPU（かんたん）: 最大石取り + 角重視のヒューリスティック
+  function cpuChooseMove(p){
+    const moves = validMoves(board, p);
+    if(!moves.length) return null;
+    const corners = new Set(['0,0','0,7','7,0','7,7']);
+    let best = null; let bestScore=-Infinity;
+    for(const m of moves){
+      const key = m.r+','+m.c;
+      let score = m.flips.length * 10; // 基本: たくさん返せるほど良い
+      if(corners.has(key)) score += 1000; // 角は超高評価
+      // 辺や危険マスの軽い調整
+      const edge = (m.r===0||m.r===7||m.c===0||m.c===7);
+      if(edge) score += 5;
+      const nearCorner = (
+        (m.r<=1 && m.c<=1) || (m.r<=1 && m.c>=6) || (m.r>=6 && m.c<=1) || (m.r>=6 && m.c>=6)
+      );
+      if(nearCorner && !corners.has(key)) score -= 12; // 角の隣はやや危険
+
+      if(score>bestScore){ bestScore=score; best=m; }
+    }
+    return best;
+  }
+
+  function maybeCpuMove(){
+    if(gameOver) return;
+    const cpuIsWhite = vsCpuChk.checked;
+    if(cpuIsWhite && turn===WHITE){
+      // 少し待ってから思考している風味
+      setTimeout(()=>{
+        const m = cpuChooseMove(WHITE);
+        if(m){ playMove(WHITE, m.r, m.c, m.flips); }
+        else {
+          // 打てない → パス or 終局
+          if(autoPassChk.checked){
+            addLog('白（CPU）は打てる手がないためパス。');
+            turn = BLACK; render();
+          } else {
+            addLog('白（CPU）は打てる手がありません。');
+          }
+        }
+      }, 350);
+    }
+  }
+
+  // --- イベント ---
+  newGameBtn.addEventListener('click', ()=>{ makeBoard(); render(); addLog('<b>新しい対局を開始。</b> 黒が先手です。'); maybeCpuMove(); });
+  undoBtn.addEventListener('click', ()=> undo());
+  showHintsChk.addEventListener('change', ()=> render());
+  vsCpuChk.addEventListener('change', ()=> { render(); maybeCpuMove(); });
+  autoPassChk.addEventListener('change', ()=> render());
+
+  document.addEventListener('keydown', (e)=>{
+    if(e.key==='u' || e.key==='U') undo();
+    if(e.key==='h' || e.key==='H'){ showHintsChk.checked = !showHintsChk.checked; render(); }
+  });
+
+  // 初期化
+  makeBoard();
+  render();
+  addLog('<b>ようこそ！</b> オセロの基本配置からスタートします。');
+})();
+</script>
+</body>
+</html>
